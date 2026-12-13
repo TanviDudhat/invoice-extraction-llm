@@ -1,4 +1,4 @@
-%%writefile /content/drive/MyDrive/invoice-extraction-llm/tests/test_parsers.py
+
 import pytest
 from parsers import parse_amount, parse_number, parse_date, parse_name, get_text, build_record
 
