@@ -1,1 +1,38 @@
 # invoice-extraction-llm
+
+## Overview
+
+This project extracts seven fields from the noisy page text of an invoice and returns them as JSON: invoice_number, invoice_date (ISO format), due_date (ISO format), subtotal, tax, total and currency (EUR or USD). A field that is not on the invoice must be null. The model is Qwen2.5-0.5B, fine-tuned with LoRA, and it is compared with a few-shot baseline. The vendor name and the line items are not covered in this version.
+
+Status: data preparation, the few-shot baseline and supervised fine-tuning (SFT) are finished and evaluated on a development subset. The preference-tuning (DPO) stage, the final test evaluation and the serving code are not done yet.
+
+## Data
+
+The data is the FATURA dataset (Zenodo record 10371464, version 2, released under CC BY 4.0), described in: Mahmoud Limam, Marwa Dhiaf and Yousri Kessentini, "FATURA: A Multi-Layout Invoice Image Dataset for Document Analysis and Understanding", arXiv:2311.11856, 2023. It has 10,000 synthetic invoices generated from 50 layouts, 200 per layout. Credit goes to the authors of the dataset.
+
+The model input is the dataset's own page text (the OTHER field of each annotation), which is noisy OCR-like text. The labels come from the labeled boxes and are cleaned by `parsers.py`. Training rows where a labeled value does not appear in the input text were dropped (8,000 to 7,668 rows), so the model is not rewarded for guessing.
+
+The split is by layout, so no layout appears in more than one split: 40 layouts for training, 5 for development and 5 for test. The test set has not been used.
+
+## Method and results so far
+
+The baseline is the base model with two worked examples in the prompt. SFT trains LoRA adapters (r=16) on the attention projections for one epoch (480 steps, 12.9 minutes on a free Colab T4). Both are scored on the same 300 development invoices with exact match per field. Every experiment, including the failed diagnosis of one layout, is recorded in `experiments.md`.
+
+| Model | Valid JSON | All fields correct | Average F1 | Tax precision |
+|---|---|---|---|---|
+| Two-shot baseline (A) | 300/300 | 0/300 | 0.76 | 0.43 |
+| SFT (LoRA) | 300/300 | 251/300 | 0.98 | 1.00 |
+
+SFT fixed 515 field values that the baseline got wrong and broke 9 that it got right. Without the 64 rows of a GST-only layout, all-correct is 187 of 236. Results with DPO and on the test set will be added here.
+
+## Known limitations
+
+The data is synthetic and built from 50 templates, so these results test how well the model reads these layouts and not how it performs on real invoices. The amounts in the dataset are not arithmetically consistent (subtotal plus tax does not equal total), so arithmetic cannot be used as a correctness check. The input is the dataset's own noisy page text and not the output of our own OCR. Only exact duplicates were checked between splits, not near duplicates. Decoding is greedy. Few-shot baselines depend strongly on which examples are shown.
+
+One layout in the development set is a clear failure. On layout 4 the SFT model writes null for the total in 46 of 54 invoices, although the total is in the text. We ruled out a wrong label, a title prefix on the total line, and a missing line. The cause is unknown.
+
+The parsing code can raise an error on a date that matches the pattern but does not exist, such as 31-Feb-2020. This did not occur on the 10,000 files.
+
+## Files
+
+`parsers.py` cleans the labels, `eval_utils.py` scores the outputs, `schema.json` describes the output format, and `tests/` holds the parser tests that run on every push. The notebooks are numbered in the order they were run: `01_data_prep`, `02_baseline_eval` and `03_sft`.
