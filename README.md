@@ -1,5 +1,3 @@
-# invoice-extraction-llm
-
 ## Overview
 
 This project extracts seven fields from the noisy page text of an invoice and returns them as JSON: invoice_number, invoice_date (ISO format), due_date (ISO format), subtotal, tax, total and currency (EUR or USD). A field that is not on the invoice must be null. The model is Qwen2.5-0.5B, fine-tuned with LoRA, and it is compared with a few-shot baseline. The vendor name and the line items are not covered in this version.
@@ -35,4 +33,4 @@ The parsing code can raise an error on a date that matches the pattern but does 
 
 ## Files
 
-`parsers.py` cleans the labels, `eval_utils.py` scores the outputs, `schema.json` describes the output format, and `tests/` holds the parser tests that run on every push. The notebooks are numbered in the order they were run: `01_data_prep`, `02_baseline_eval` and `03_sft`.
+`parsers.py` cleans the labels, `eval_utils.py` scores the outputs, `schema.json` describes the output format, and `tests/` holds the parser tests that run on every push. The notebooks are numbered in the order they were run: `01_data_prep`, `02_baseline_eval`, `03_sft`, `03b_sft_analysis` and `04_full_dev_eval`.
