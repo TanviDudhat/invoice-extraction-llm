@@ -1,6 +1,5 @@
 # Invoice field extraction with a fine-tuned LLM
 
-
 ## Overview
 
 This project extracts seven fields from the noisy page text of an invoice and returns them as JSON: invoice_number, invoice_date (ISO format), due_date (ISO format), subtotal, tax, total and currency (EUR or USD). A field that is not on the invoice must be null. The model is Qwen2.5-0.5B, fine-tuned with LoRA, and it is compared with a few-shot baseline. The vendor name and the line items are not covered in this version.
@@ -11,13 +10,13 @@ Status: data preparation, the few-shot baseline and supervised fine-tuning (SFT)
 
 The data is the FATURA dataset (Zenodo record 10371464, version 2, released under CC BY 4.0), described in: Mahmoud Limam, Marwa Dhiaf and Yousri Kessentini, "FATURA: A Multi-Layout Invoice Image Dataset for Document Analysis and Understanding", arXiv:2311.11856, 2023. It has 10,000 synthetic invoices generated from 50 layouts, 200 per layout. Credit goes to the authors of the dataset.
 
-The model input is the dataset's own page text (the OTHER field of each annotation), which is noisy OCR-like text. The labels come from the labeled boxes and are cleaned by `parsers.py`. Training rows where a labeled value does not appear in the input text were dropped (8,000 to 7,668 rows), so the model is not rewarded for guessing.
+The model input is the dataset's own page text (the OTHER field of each annotation), which is noisy OCR-like text. The labels come from the labeled boxes and are cleaned by parsers.py. Training rows where a labeled value does not appear in the input text were dropped (8,000 to 7,668 rows), so the model is not rewarded for guessing.
 
 The split is by layout, so no layout appears in more than one split: 40 layouts for training, 5 for development and 5 for test. The test set has not been used.
 
 ## Method and results so far
 
-The baseline is the base model with two worked examples in the prompt (variant A). SFT trains LoRA adapters (r=16) on the attention projections for one epoch (480 steps, 12.9 minutes on a free Colab T4). Both are scored on all 1,000 development invoices (five layouts, 200 invoices each) with exact match per field. Every experiment, including the failed diagnosis of one layout, is recorded in `experiments.md`.
+The baseline is the base model with two worked examples in the prompt (variant A). SFT trains LoRA adapters (r=16) on the attention projections for one epoch (480 steps, 12.9 minutes on a free Colab T4). Both are scored on all 1,000 development invoices (five layouts, 200 invoices each) with exact match per field. Every experiment, including the failed diagnosis of one layout, is recorded in experiments.md.
 
 | Model | Valid JSON | All fields correct | Average F1 | Tax precision |
 |---|---|---|---|---|
@@ -36,4 +35,4 @@ The parsing code can raise an error on a date that matches the pattern but does 
 
 ## Files
 
-`parsers.py` cleans the labels, `eval_utils.py` scores the outputs, `schema.json` describes the output format, and `tests/` holds the parser tests that run on every push. The notebooks are numbered in the order they were run: `01_data_prep`, `02_baseline_eval`, `03_sft`, `03b_sft_analysis` and `04_full_dev_eval`.
+parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train and 07_dpo_eval.
