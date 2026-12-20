@@ -4,35 +4,65 @@
 
 This project extracts seven fields from the noisy page text of an invoice and returns them as JSON: invoice_number, invoice_date (ISO format), due_date (ISO format), subtotal, tax, total and currency (EUR or USD). A field that is not on the invoice must be null. The model is Qwen2.5-0.5B, fine-tuned with LoRA, and it is compared with a few-shot baseline. The vendor name and the line items are not covered in this version.
 
-Status: data preparation, the few-shot baseline and supervised fine-tuning (SFT) are finished and evaluated on the development set. The preference-tuning (DPO) stage, the final test evaluation and the serving code are not done yet.
+Status: data preparation, the few-shot baseline, supervised fine-tuning (SFT), two runs of preference tuning (DPO) and the final test evaluation are finished. The serving code (an API and a container) is not done yet.
 
 ## Data
 
 The data is the FATURA dataset (Zenodo record 10371464, version 2, released under CC BY 4.0), described in: Mahmoud Limam, Marwa Dhiaf and Yousri Kessentini, "FATURA: A Multi-Layout Invoice Image Dataset for Document Analysis and Understanding", arXiv:2311.11856, 2023. It has 10,000 synthetic invoices generated from 50 layouts, 200 per layout. Credit goes to the authors of the dataset.
 
-The model input is the dataset's own page text (the OTHER field of each annotation), which is noisy OCR-like text. The labels come from the labeled boxes and are cleaned by parsers.py. Training rows where a labeled value does not appear in the input text were dropped (8,000 to 7,668 rows), so the model is not rewarded for guessing.
+The model input is the dataset's own page text (the OCR-like OTHER field of each annotation), which is noisy. The labels come from the labeled boxes and are cleaned by parsers.py. Training rows where a labeled value does not appear in the input text were dropped (8,000 to 7,668 rows), so the model is not rewarded for guessing.
 
-The split is by layout, so no layout appears in more than one split: 40 layouts for training, 5 for development and 5 for test. The test set has not been used.
+The split is by layout, so no layout appears in more than one split: 40 layouts for training, 5 for development (layouts 4, 10, 25, 39 and 49) and 5 for test (layouts 2, 7, 12, 32 and 50). Layouts 2 and 7 in the test set are GST-only layouts, where the tax is null. The test set was run once for each of the three models, with the plan and the scoring fixed beforehand.
 
-## Method and results so far
+## Method
 
-The baseline is the base model with two worked examples in the prompt (variant A). SFT trains LoRA adapters (r=16) on the attention projections for one epoch (480 steps, 12.9 minutes on a free Colab T4). Both are scored on all 1,000 development invoices (five layouts, 200 invoices each) with exact match per field. Every experiment, including the failed diagnosis of one layout, is recorded in experiments.md.
+The baseline is the base model with two worked examples in the prompt (variant A). SFT trains LoRA adapters (r=16) on the attention projections for one epoch (480 steps, 12.9 minutes on a free Colab T4). DPO continues the SFT adapter on 2,997 preference pairs built from training rows only, each pair differing in one field (a total wrongly written as null, a subtotal copied into the total or the reverse, and a total invented when none is on the invoice). All models are scored with exact match per field, and the main number is the strict one: an invoice counts as all-correct only when all seven fields match, and a missing key counts as wrong. Decoding is greedy. Every experiment, including the failed ones, is recorded in experiments.md.
 
-| Model | Valid JSON | All fields correct | Average F1 | Tax precision |
+## Results
+
+On the development set (1,000 invoices, five layouts) the SFT model fully matched 824 invoices and the two-shot baseline matched none. The first DPO run damaged the end of the JSON output and failed. The second DPO run, with 60 steps instead of 188, passed the rule that was set before the runs (more all-correct invoices than SFT, valid JSON on every invoice, more fields fixed than broken). Its dev numbers are optimistic, because the choice of pair types and of run 2 used dev results.
+
+| Development set | Valid JSON | All fields correct | Average F1 | Tax precision |
 |---|---|---|---|---|
 | Two-shot baseline (A) | 992/1000 | 0/1000 | 0.74 | 0.44 |
 | SFT (LoRA) | 1000/1000 | 824/1000 | 0.98 | 1.00 |
+| DPO run 1 (188 steps) | 380/1000 | 131/1000 | 0.54 | 0.97 |
+| DPO run 2 (60 steps) | 1000/1000 | 850/1000 | 0.99 | 1.00 |
 
-Average F1 is the mean of the seven per-field F1 values. SFT fixed 1,865 field values that the baseline got wrong and broke 41 that it got right. Four of the five layouts score between 196 and 199 invoices out of 200 with all fields correct, and layout 4 scores 34 out of 200. Without the GST-only layout (200 rows), all-correct is 625 of 800. The baseline is not fully repeatable: rerunning it on 300 invoices changed 8 answers, possibly because of 16-bit arithmetic with long prompts, so its numbers can move slightly between runs. Results with DPO and on the test set will be added here.
+On the test set, which has five layouts the models never saw, the scores are lower, and the two fine-tuned models are tied.
+
+| Test set | Valid JSON | All fields correct | Average F1 | Tax precision |
+|---|---|---|---|---|
+| Two-shot baseline (A) | 988/1000 | 8/1000 | 0.77 | 0.24 |
+| SFT (LoRA) | 1000/1000 | 748/1000 | 0.93 | 0.81 |
+| DPO run 2 | 1000/1000 | 748/1000 | 0.93 | 0.81 |
+
+Average F1 is the mean of the seven per-field F1 values. By layout, the number of all-correct invoices out of 200 is shown below.
+
+| Test layout | 2 | 7 | 12 | 32 | 50 |
+|---|---|---|---|---|---|
+| Two-shot baseline (A) | 0 | 0 | 8 | 0 | 0 |
+| SFT | 198 | 195 | 11 | 150 | 194 |
+| DPO run 2 | 198 | 195 | 11 | 150 | 194 |
+
+Without the 224 invoices that have a field whose label is not found in the text, SFT and DPO run 2 both get 725 of 776 right and the baseline gets 8 of 776. Without the two GST-only layouts, both get 355 of 600 and the baseline gets 8 of 600. DPO run 2 fixed no field that SFT had wrong and broke one (a tax in layout 12), and 986 of the 1,000 answers are identical to SFT. So the gain DPO showed on the development set did not carry over to the test set. The two layouts where DPO changed the most on dev (4 and 39) are not test layouts, so the test cannot say whether that gain was real there. No output of any model was missing a key, so a lenient score that counts a missing key as null would be identical to the strict score. The baseline has 12 outputs that are not valid JSON, and they count as wrong.
 
 ## Known limitations
 
-The data is synthetic and built from 50 templates, so these results test how well the model reads these layouts and not how it performs on real invoices. The amounts in the dataset are not arithmetically consistent (subtotal plus tax does not equal total), so arithmetic cannot be used as a correctness check. The input is the dataset's own noisy page text and not the output of our own OCR. Only exact duplicates were checked between splits, not near duplicates. Decoding is greedy. Few-shot baselines depend strongly on which examples are shown.
+The data is synthetic and built from 50 templates, so these results test how well the model reads these layouts and not how it performs on real invoices. The amounts in the dataset are not arithmetically consistent (subtotal plus tax does not equal total), so arithmetic cannot be used as a correctness check. The input is the dataset's own noisy page text and not the output of our own OCR. Only exact duplicates were checked between splits, not near duplicates. Decoding is greedy, and each configuration was trained once, so the variation between training runs is not known. The few-shot baseline depends strongly on which examples are shown and is slightly run-dependent.
 
-One layout in the development set is a clear failure. On layout 4 the SFT model gets the total right in only 34 of 200 invoices, even though the total is in the text. In the 54-invoice subset we inspected, every miss was a null written in place of the total. The two-shot baseline gets 52 of 200 on the same field, so SFT is worse than the baseline there. We ruled out a wrong label, a title prefix on the total line, and a missing line. The cause is unknown.
+On the test set, layout 12 is the main failure, with 11 of 200 invoices fully right. In most layout 12 invoices the subtotal and the tax are not in the text (182 unsupported tax fields and 176 unsupported subtotal fields, against 181 and 173 wrong ones for SFT). This is consistent with the model being asked for values that are not there, but we compared counts and not row by row.
+
+In layout 32, SFT gets 150 of 200 right. The tax label is null in all 200 invoices, and in 50 of them the model writes 0 instead. In exactly those 50 invoices the tax appears as a separate block of $0.00 lines under a TAX heading, and in none of the other 150. The link is exact, but we did not change the input to test whether it causes the error. DPO run 2 makes the same 50 errors.
+
+On the development set, one layout was a clear failure for SFT. In layout 4 the SFT model gets the total right in only 34 of 200 invoices, even though the total is in the text, and writes null instead. The two-shot baseline gets 52 of 200 on the same field, so SFT is worse than the baseline there. We ruled out a wrong label, a title prefix on the total line, and a missing line. The cause is unknown. DPO run 2 improved layout 4 to 71 of 200 on dev, but it also made the model leave out the total key in 12 layout 39 invoices instead of writing null. That omission did not appear on the test set.
 
 The parsing code can raise an error on a date that matches the pattern but does not exist, such as 31-Feb-2020. This did not occur on the 10,000 files.
 
+## Model card
+
+The adapters are LoRA weights for Qwen2.5-0.5B (check the base model's licence on its Hugging Face page). They are meant for research and as a portfolio example of extracting seven fields from the page text of these synthetic invoices. They are not meant for real financial documents, and they have not been tested on any layout outside the 50 in FATURA. The SFT and DPO run 2 adapters give the same test results, and SFT is the simpler of the two. The adapters are stored on Google Drive and are not published yet.
+
 ## Files
 
-parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train and 07_dpo_eval.
+parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval and 08_test_eval. The notebooks were run one by one on Colab, and they have not been rerun from top to bottom in a fresh session, so full reproducibility is not claimed.
