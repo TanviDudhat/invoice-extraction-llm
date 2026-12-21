@@ -63,6 +63,22 @@ The parsing code can raise an error on a date that matches the pattern but does 
 
 The adapters are LoRA weights for Qwen2.5-0.5B (check the base model's licence on its Hugging Face page). They are meant for research and as a portfolio example of extracting seven fields from the page text of these synthetic invoices. They are not meant for real financial documents, and they have not been tested on any layout outside the 50 in FATURA. The SFT and DPO run 2 adapters give the same test results, and SFT is the simpler of the two. The adapters are stored on Google Drive and are not published yet.
 
+## How to run
+
+There is no single command line for training or evaluation in this project. Everything runs as Colab notebooks, in the order of their numbers, and each notebook is one step. The notebooks expect a Google Drive folder called invoice-extraction-llm (the path is set in the first cell of each notebook as ROOT, so change it if your folder is somewhere else) that holds parsers.py, eval_utils.py, the data in data/processed/ and the results in outputs/. The versions used were transformers 5.24.1, trl 1.19.0 and peft 0.22.0, on a free Colab T4 GPU.
+
+To train, run 03_sft (T4). It first has a short 20-step test run, then the full run with LoRA, one epoch, 480 steps, about 13 minutes, and it saves the adapter to outputs/sft_run1_adapter. The DPO stage is optional and has three steps: 05_dpo_pairs builds the preference pairs (CPU is enough), 06_dpo_train trains the adapter on them (T4, about 3 minutes for run 2; it needs the line !pip install -q trl==1.19.0 followed by Runtime, Restart session), and 07_dpo_eval scores it on the development set (T4).
+
+To evaluate on the development set, run 02_baseline_eval for the few-shot baseline and 04_full_dev_eval for SFT and the baseline on all 1,000 development invoices (T4). The analysis notebook 03b_sft_analysis needs no GPU. To evaluate on the test set, run 08_test_eval (T4, about 36 minutes in total). The test set was meant to be used once, and the result cells of that notebook save their files to outputs/ and would overwrite the saved test results if you run them again.
+
+To run the parser tests, use this command in the repository folder:
+
+```
+python -m pytest
+```
+
+The notebooks were run one by one on Colab and have not been rerun from top to bottom in a fresh session, so exact reproducibility is not claimed.
+
 ## Files
 
-parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval and 08_test_eval. The notebooks were run one by one on Colab, and they have not been rerun from top to bottom in a fresh session, so full reproducibility is not claimed.
+parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval and 08_test_eval.
