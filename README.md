@@ -1,5 +1,9 @@
 # Invoice field extraction with a fine-tuned LLM
 
+**[Open the interactive project guide](https://tanvidudhat.github.io/invoice-extraction-llm/)**: architecture, data flow, the DPO deep dive, results and a list of abbreviations, all on one page.
+
+[![Preview of the interactive project guide](docs/preview.png)](https://tanvidudhat.github.io/invoice-extraction-llm/)
+
 ## Overview
 
 This project extracts seven fields from the noisy page text of an invoice and returns them as JSON: invoice_number, invoice_date (ISO format), due_date (ISO format), subtotal, tax, total and currency (EUR or USD). A field that is not on the invoice must be null. The model is Qwen2.5-0.5B, fine-tuned with LoRA, and it is compared with a few-shot baseline. The vendor name and the line items are not covered in this version.
