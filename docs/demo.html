@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice field extraction with a fine-tuned LLM</title>
+<style>
+  :root { --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --line:#d0d7de; --card:#f6f8fa; --ok:#1a7f37; --bad:#cf222e; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --line:#30363d; --card:#161b22; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 28px 0 10px; }
+  p { margin: 8px 0; }
+  .muted { color: var(--muted); }
+  .note { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 14px 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: .85rem; color: var(--muted); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  .picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+  .picker button { font: inherit; font-size: .9rem; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); cursor: pointer; }
+  .picker button[aria-pressed="true"] { border-color: var(--fg); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .tag { display: inline-block; font-size: .75rem; color: var(--warn); border: 1px solid var(--warn); border-radius: 6px; padding: 0 6px; margin-left: 6px; }
+  code { font: .9em ui-monospace, SFMono-Regular, Consolas, monospace; }
+  footer { margin-top: 36px; font-size: .9rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Invoice field extraction with a fine-tuned LLM</h1>
+  <p class="muted">A small model (Qwen2.5-0.5B with a LoRA adapter) reads the noisy text of a synthetic invoice and returns seven fields as JSON: invoice number, two dates, subtotal, tax, total and currency. A field that is not on the invoice must be <code>null</code>.</p>
+
+  <div class="note">
+    <strong>This page does not run the model.</strong> It shows saved answers from the one-time test run of the SFT model on invoices from layouts the model never saw during training. Invoices are synthetic (FATURA dataset), and the model reads text only, not images or PDFs.
+  </div>
+
+  <h2>Results on the 1,000 test invoices</h2>
+  <div class="scroll">
+    <table>
+      <tr><th>Model</th><th>Valid JSON</th><th>All seven fields correct</th><th>Average F1</th></tr>
+      <tr><td>Two-shot baseline (no fine-tuning)</td><td>988 / 1000</td><td>8 / 1000</td><td>0.77</td></tr>
+      <tr><td>SFT (LoRA), shown below</td><td>1000 / 1000</td><td>748 / 1000</td><td>0.93</td></tr>
+      <tr><td>SFT then DPO</td><td>1000 / 1000</td><td>748 / 1000</td><td>0.93</td></tr>
+    </table>
+  </div>
+
+  <h2>Ten test invoices</h2>
+  <p class="muted">Two from each of the five test layouts, including the ones the model gets wrong. Pick one.</p>
+  <div class="picker" id="picker"></div>
+  <p id="status" class="muted"></p>
+
+  <div id="detail" hidden>
+    <p><strong id="title"></strong> <span id="verdict"></span></p>
+    <div class="note" id="layoutnote"></div>
+    <div class="grid">
+      <div>
+        <h2 style="margin-top:0">Invoice text given to the model</h2>
+        <pre id="text"></pre>
+      </div>
+      <div>
+        <h2 style="margin-top:0">Field by field</h2>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Field</th><th>Correct answer</th><th>Model answer</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="muted" style="font-size:.85rem">A tag “not in the text” means the dataset’s correct value could not be found in the invoice text, so the model cannot copy it.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer class="muted">
+    <p>Code, notebooks, experiment log and the full results: <a id="repo" href="https://github.com/">GitHub repository</a>.</p>
+    <p>Data: FATURA dataset, Limam, Dhiaf and Kessentini, <a href="https://arxiv.org/abs/2311.11856">arXiv:2311.11856</a>, CC BY 4.0. This is a portfolio project, not a tool for real financial documents.</p>
+  </footer>
+</main>
+
+<script>
+var FIELDS = ['invoice_number', 'invoice_date', 'due_date', 'subtotal', 'tax', 'total', 'currency'];
+var NOTES = {
+  12: 'Layout 12 is the model’s main failure (11 of 200 test invoices fully right). In most of its invoices the correct subtotal and tax are not found in the text (176 and 182 of 200), so the model cannot copy them.',
+  32: 'In layout 32 the correct tax is null in all 200 invoices. In 50 of them the tax is shown as a block of $0.00 lines and the model writes 0 instead of null (150 of 200 fully right).',
+  2: 'Layout 2 works well (198 of 200 fully right). It is a GST-only layout, so the correct tax is null.',
+  7: 'Layout 7 works well (195 of 200 fully right). It is a GST-only layout, so the correct tax is null.',
+  50: 'Layout 50 works well (194 of 200 fully right).'
+};
+var examples = [];
+
+function show(value) {
+  return value === null || value === undefined ? 'null' : String(value);
+}
+
+function render(i) {
+  var ex = examples[i];
+  var buttons = document.querySelectorAll('#picker button');
+  buttons.forEach(function (b, k) { b.setAttribute('aria-pressed', k === i ? 'true' : 'false'); });
+
+  document.getElementById('title').textContent = 'Layout ' + ex.layout + ' (' + ex.file + ')';
+  var verdict = document.getElementById('verdict');
+  verdict.textContent = ex.all_correct ? 'all seven fields correct' : 'some fields wrong';
+  verdict.className = ex.all_correct ? 'ok' : 'bad';
+  document.getElementById('layoutnote').textContent = NOTES[ex.layout] || '';
+  document.getElementById('text').textContent = ex.text;
+
+  var tbody = document.getElementById('rows');
+  tbody.innerHTML = '';
+  FIELDS.forEach(function (f) {
+    var tr = document.createElement('tr');
+    var name = document.createElement('td');
+    name.textContent = f;
+    if (ex.supported && ex.supported[f] === false) {
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = 'not in the text';
+      name.appendChild(tag);
+    }
+    var want = document.createElement('td');
+    want.textContent = show(ex.label[f]);
+    var got = document.createElement('td');
+    got.textContent = ex.model ? show(ex.model[f]) : 'no valid JSON';
+    var res = document.createElement('td');
+    res.textContent = ex.correct[f] ? 'correct' : 'wrong';
+    res.className = ex.correct[f] ? 'ok' : 'bad';
+    tr.appendChild(name); tr.appendChild(want); tr.appendChild(got); tr.appendChild(res);
+    tbody.appendChild(tr);
+  });
+  document.getElementById('detail').hidden = false;
+}
+
+function start(data) {
+  examples = data;
+  var picker = document.getElementById('picker');
+  data.forEach(function (ex, i) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = (i + 1) + '. layout ' + ex.layout + (ex.all_correct ? ' ✔' : ' ✘');
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { render(i); });
+    picker.appendChild(b);
+  });
+  render(0);
+}
+
+fetch('examples.json')
+  .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.json(); })
+  .then(start)
+  .catch(function (e) {
+    document.getElementById('status').textContent = 'Could not load examples.json (' + e.message + '). If you opened this file directly from your computer, use the published page instead.';
+  });
+
+if (location.hostname.endsWith('.github.io')) {
+  var user = location.hostname.split('.')[0];
+  var repo = location.pathname.split('/')[1];
+  if (repo) { document.getElementById('repo').href = 'https://github.com/' + user + '/' + repo; }
+}
+</script>
+</body>
+</html>
