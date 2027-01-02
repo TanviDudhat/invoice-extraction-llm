@@ -11,6 +11,12 @@ This project extracts seven fields from the noisy page text of an invoice and re
 
 Status: data preparation, the few-shot baseline, supervised fine-tuning (SFT), two runs of preference tuning (DPO), the final test evaluation, experiment tracking with MLflow and a FastAPI serving app are finished. The Docker image has not been built and run successfully yet (see Serving).
 
+Example page (saved answers of the SFT model on 10 test invoices; it does not run the model): https://tanvidudhat.github.io/invoice-extraction-llm/demo.html
+
+Try the model yourself on your own invoice text (free Colab T4 GPU): [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/TanviDudhat/invoice-extraction-llm/blob/main/try_it.ipynb)
+
+The SFT adapter is published on Hugging Face: https://huggingface.co/tanvi0704/invoice-extraction-qwen2.5-0.5b-lora
+
 ## Data
 
 The data is the FATURA dataset (Zenodo record 10371464, version 2, released under CC BY 4.0), described in: Mahmoud Limam, Marwa Dhiaf and Yousri Kessentini, "FATURA: A Multi-Layout Invoice Image Dataset for Document Analysis and Understanding", arXiv:2311.11856, 2023. It has 10,000 synthetic invoices generated from 50 layouts, 200 per layout. Credit goes to the authors of the dataset.
@@ -66,7 +72,7 @@ The parsing code can raise an error on a date that matches the pattern but does 
 
 ## Model card
 
-The adapters are LoRA weights for Qwen2.5-0.5B (check the base model's licence on its Hugging Face page). They are meant for research and as a portfolio example of extracting seven fields from the page text of these synthetic invoices. They are not meant for real financial documents, and they have not been tested on any layout outside the 50 in FATURA. The SFT and DPO run 2 adapters give the same test results, and SFT is the simpler of the two. The adapters are stored on Google Drive and are not published yet.
+The adapters are LoRA weights for Qwen2.5-0.5B (check the base model's licence on its Hugging Face page). They are meant for research and as a portfolio example of extracting seven fields from the page text of these synthetic invoices. They are not meant for real financial documents, and they have not been tested on any layout outside the 50 in FATURA. The SFT and DPO run 2 adapters give the same test results, and SFT is the simpler of the two. The SFT adapter is published on Hugging Face (https://huggingface.co/tanvi0704/invoice-extraction-qwen2.5-0.5b-lora) under the Apache-2.0 license of the base model; the DPO adapters are only stored on Google Drive.
 
 ## How to run
 
@@ -88,7 +94,7 @@ The notebooks were run one by one on Colab and have not been rerun from top to b
 
 ## Serving
 
-The serving/ folder holds a small FastAPI app (app.py) that loads Qwen2.5-0.5B with the SFT adapter once at startup and answers requests on the CPU, in 32-bit numbers. It has two routes: GET /health, and POST /extract, which takes a JSON body such as {"text": "<invoice text>"} and returns the parsed JSON (result), the raw model text (raw) and the seconds the answer took. The prompt, greedy decoding and the limit of 120 new tokens are the same as in the evaluation. The adapter is not in the repository: the API needs the two files adapter_config.json and adapter_model.safetensors from outputs/sft_run1_adapter, in a folder whose path is given in the ADAPTER_DIR variable.
+The SERVING/ folder holds a small FastAPI app (app.py) that loads Qwen2.5-0.5B with the SFT adapter once at startup and answers requests on the CPU, in 32-bit numbers. It has two routes: GET /health, and POST /extract, which takes a JSON body such as {"text": "<invoice text>"} and returns the parsed JSON (result), the raw model text (raw) and the seconds the answer took. The prompt, greedy decoding and the limit of 120 new tokens are the same as in the evaluation. The adapter is not in the repository (it is on Hugging Face): the API needs the two files adapter_config.json and adapter_model.safetensors from outputs/sft_run1_adapter, in a folder whose path is given in the ADAPTER_DIR variable.
 
 This is how it was run on Windows with Python 3.12, using PowerShell in a folder that holds app.py, requirements.txt and the adapter folder:
 
@@ -104,8 +110,8 @@ The first start downloads the base model (about 1 GB) from Hugging Face. try_one
 
 On 10 test invoices (indices 0, 100 and so on up to 900, two from each test layout), the API gave 6 fully correct answers, which is the same count as the CPU run of the same model on Colab. For speed, the measurements were made on a laptop with an Intel Core i5-1135G7 (4 cores) and 7.7 GB of RAM, sending one request at a time. Over those 10 requests the average was 22.2 seconds, and eight of them took between 17.3 and 18.9 seconds, while the two first ones (both from layout 12) took 30.5 and 45.0 seconds. The first requests after a start can be much slower: the first measured request took 117 seconds, and two earlier runs, when little memory was free, took 397 and 687 seconds. These are numbers from one machine and one short test, so they are an indication and not a benchmark, and the speed is too slow for a live service.
 
-The Dockerfile in serving/ is written but was not completed on this machine. The build ran through the installation steps (torch and the packages) and then stopped at the step that downloads the base model, because the disk Docker uses was full. The image has not been built to the end and the container has not been run, so the Dockerfile is untested. It is meant to be built with docker build -t invoice-api . in the folder that holds the files, and run with the adapter folder mounted at /adapter.
+The Dockerfile in SERVING/ is written but was not completed on this machine. The build ran through the installation steps (torch and the packages) and then stopped at the step that downloads the base model, because the disk Docker uses was full. The image has not been built to the end and the container has not been run, so the Dockerfile is untested. It is meant to be built with docker build -t invoice-api . in the folder that holds the files, and run with the adapter folder mounted at /adapter.
 
 ## Files
 
-parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval, 08_test_eval and 09_mlflow_tracking. The serving/ folder holds the API (app.py), its requirements.txt, a Dockerfile and two small test scripts.al_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval and 08_test_eval.
+parsers.py cleans the labels, eval_utils.py scores the outputs, schema.json describes the output format, and tests/ holds the parser tests that run on every push. experiments.md is the log of every experiment. The notebooks are numbered in the order they were run: 01_data_prep, 02_baseline_eval, 03_sft, 03b_sft_analysis, 04_full_dev_eval, 05_dpo_pairs, 06_dpo_train, 07_dpo_eval, 08_test_eval and 09_mlflow_tracking. The SERVING/ folder holds the API (app.py), its requirements.txt, a Dockerfile and two small test scripts. try_it.ipynb in the root of the repository is a small notebook that loads the published adapter and runs it on pasted invoice text. The docs/ folder holds the example page (demo.html and examples.json) and a project guide page (index.html).
